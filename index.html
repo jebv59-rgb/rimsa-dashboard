@@ -1981,7 +1981,7 @@ function _ncCalcular(st, meses, segs, soloVend) {
     var U = {}; Object.keys(T[v] || {}).forEach(function (dia) { (T[v][dia] || []).forEach(function (c) { var k = parseInt(c.cod, 10); if (!k) return; var u = U[k] || (U[k] = { cod: k, n: c.nombre || "", dir: c.direccion || "", canal: c.canal || "", dias: {} }); u.dias[_ncDiaN(dia)] = 1; (c.dias || []).forEach(function (d) { u.dias[_ncDiaN(d)] = 1; }); }); });
     var lst = Object.values(U), no = lst.filter(function (u) { return !B[u.cod]; });
     no.forEach(function (u) { var d = dir[String(u.cod)]; u.loc = d ? d[1] : ""; if (!u.dir && d) u.dir = d[0]; u.diasL = _NC_DIAS.filter(function (x) { return u.dias[x]; }); });
-    no.sort(function (a, b) { var da = _NC_DIAS.indexOf(a.diasL[0]), db = _NC_DIAS.indexOf(b.diasL[0]); return (da < 0 ? 9 : da) - (db < 0 ? 9 : db) || a.n.localeCompare(b.n, "es"); });
+    no.sort(function (a, b) { var la = a.loc || "~", lb = b.loc || "~"; return la.localeCompare(lb, "es") || a.n.localeCompare(b.n, "es"); });
     lst.length && out.push({ v: v, nom: _ncVendNom(v), u: lst.length, c: lst.length - no.length, no: no });
   });
   return out;
@@ -2014,7 +2014,7 @@ function _ncHtml(st, meses, sel) {
     h += '<tr style="border-bottom:1px solid #eef2f7"><td style="padding:6px 8px;font-weight:700;cursor:pointer;color:#1A3A6B" onclick="window._ncSel.abierto=window._ncSel.abierto===\'' + r.v + "'?'':'" + r.v + "';buildSegCob()\">" + (ab ? "▾ " : "▸ ") + r.v + " " + _ncEsc(_ncCap(r.nom)) + '</td><td style="padding:6px 8px;text-align:right">' + r.u + '</td><td style="padding:6px 8px;text-align:right">' + r.c + '</td><td style="padding:6px 8px;text-align:right;font-weight:800;color:#B01020">' + r.no.length + '</td><td style="padding:6px 8px;text-align:right;font-weight:700;color:' + col + '">' + cob.toLocaleString("es-AR", { maximumFractionDigits: 1 }) + '%</td><td style="padding:6px 8px;text-align:right;white-space:nowrap"><button onclick="ncEnviar(\'' + r.v + '\')" title="Enviar PDF por WhatsApp" style="' + bt + 'background:#25D366;color:#fff">📲</button> <button onclick="ncEnviar(\'' + r.v + '\',1)" title="Descargar PDF" style="' + bt + 'background:#e5e7eb;color:#111">⬇️</button></td></tr>';
     if (ab) {
       var lastD = null;
-      h += '<tr><td colspan="6" style="padding:4px 8px 10px 22px;background:#fafbfc">' + (r.no.length ? r.no.map(function (u) { var d = u.diasL[0] || "sin día"; var cab = d !== lastD ? '<div style="font-size:11px;font-weight:800;color:#6b7280;text-transform:uppercase;margin:8px 0 2px">' + _ncEsc(d) + "</div>" : ""; lastD = d; return cab + '<div style="font-size:12.5px;padding:2px 0">' + _ncEsc(u.n) + ' <span style="color:#9ca3af">· ' + u.cod + (u.dir ? " · " + _ncEsc(u.dir) : "") + (u.loc ? ", " + _ncEsc(_ncCap(u.loc)) : "") + "</span></div>"; }).join("") : '<div style="font-size:12px;color:#1B7F3A;padding:6px 0">✅ Todos sus clientes compraron.</div>') + "</td></tr>";
+      h += '<tr><td colspan="6" style="padding:4px 8px 10px 22px;background:#fafbfc">' + (r.no.length ? r.no.map(function (u) { var d = _ncCap(u.loc) || "Sin localidad"; var cab = d !== lastD ? '<div style="font-size:11px;font-weight:800;color:#6b7280;text-transform:uppercase;margin:8px 0 2px">' + _ncEsc(d) + "</div>" : ""; lastD = d; return cab + '<div style="font-size:12.5px;padding:2px 0">' + _ncEsc(u.n) + ' <span style="color:#9ca3af">· ' + u.cod + (u.dir ? " · " + _ncEsc(u.dir) : "") + "</span></div>"; }).join("") : '<div style="font-size:12px;color:#1B7F3A;padding:6px 0">✅ Todos sus clientes compraron.</div>') + "</td></tr>";
     }
   });
   if (R.length > 1) h += '<tr style="border-top:2px solid #0A1A3A;font-weight:800"><td style="padding:7px 8px">Total</td><td style="padding:7px 8px;text-align:right">' + tU + '</td><td style="padding:7px 8px;text-align:right">' + tC + '</td><td style="padding:7px 8px;text-align:right;color:#B01020">' + (tU - tC) + '</td><td style="padding:7px 8px;text-align:right">' + (tU ? (tC / tU * 100).toLocaleString("es-AR", { maximumFractionDigits: 1 }) : 0) + "%</td><td></td></tr>";
@@ -2051,12 +2051,12 @@ function _ncPdf(vend) {
     doc.setFont("helvetica", "normal"); doc.setFontSize(9); doc.text("Universo " + r.u + " · compraron " + r.c + " · no compraron " + r.no.length + " · cobertura " + cob.toFixed(1).replace(".", ",") + "%", M, y); y += 7;
     var lastD = null;
     r.no.forEach(function (u, i) {
-      var d = u.diasL[0] || "sin día";
+      var d = _ncCap(u.loc) || "Sin localidad";
       if (d !== lastD) { salto(14); doc.setFillColor(238, 244, 255); doc.rect(M, y - 4, W - 2 * M, 6, "F"); doc.setFont("helvetica", "bold"); doc.setFontSize(9); doc.setTextColor(26, 58, 107); doc.text(_ncCap(d), M + 2, y); doc.setTextColor(20); y += 6; lastD = d; }
       salto(6);
       doc.setDrawColor(150); doc.rect(M + 1, y - 3, 3, 3); doc.setFont("helvetica", "bold"); doc.setFontSize(8.5); doc.text(doc.splitTextToSize(u.n, 72)[0], M + 7, y);
       doc.setFont("helvetica", "normal"); doc.setTextColor(100); doc.text(String(u.cod), M + 82, y); doc.setTextColor(20);
-      doc.text(doc.splitTextToSize((u.dir || "") + (u.loc ? ", " + _ncCap(u.loc) : ""), W - M - (M + 100))[0] || "", M + 100, y);
+      doc.text(doc.splitTextToSize(u.dir || "", W - M - (M + 100))[0] || "", M + 100, y);
       y += 5.2;
     });
     r.no.length || (doc.setTextColor(27, 127, 58), doc.text("Todos sus clientes compraron.", M, y), doc.setTextColor(20));
