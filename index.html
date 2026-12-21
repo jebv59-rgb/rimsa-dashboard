@@ -2241,6 +2241,8 @@ window._HEL0={"corte":"21/12/2026","dias":"14 días trabajados de 21","subido":"
    + rutas / cta helado / cta cte / tokin / coberturas para el vendedor.
    Se actualiza solo al cargar el alimentador en Actualizar, o con el botón de la pestaña. Queda en la nube (rimsa_data id 21). */
 var HEL_ID = 21; window._HEL = window._HEL || null;
+/* Clientes con freezer que el Excel trae sin vendedor: vendedor indicado por Willy (21/12/2026). Se usa solo si el Excel no trae otro. */
+var HEL_VEND_FIX = { "7700059103": ["057", "CAPDEVILA EZEQUIEL"], "7700059356": ["057", "CAPDEVILA EZEQUIEL"], "0000059876": ["057", "CAPDEVILA EZEQUIEL"], "0000052363": ["057", "CAPDEVILA EZEQUIEL"] };
 window._helSel = window._helSel || { obj: 0, vend: "", loc: "", est: "", q: "", abiertas: {} };
 var _helCargado = false;
 async function _helCargar() {
@@ -2321,7 +2323,7 @@ function _helCalc() {
   Object.keys(V).forEach(function (k) { tI += Math.max(0, V[k].imp); tH += Math.max(0, V[k].hog); });
   var sh = (tI + tH) > 0 ? tI / (tI + tH) : 0.55;
   var R = d.frz.map(function (f) {
-    var v = V[f.cod] || { imp: 0, fru: 0, hog: 0 }, t = v.imp + v.fru + v.hog, ve = VE[f.cod] || ["", "Sin vendedor"], st = [];
+    var v = V[f.cod] || { imp: 0, fru: 0, hog: 0 }, t = v.imp + v.fru + v.hog, ve = VE[f.cod] || HEL_VEND_FIX[f.cod] || ["", "Sin vendedor"], st = [];
     if (t <= 0) st.push(t < 0 ? "nc" : "no");
     else { v.imp <= 0 && st.push("fi"); v.hog <= 0 && st.push("fh"); v.imp > 0 && v.hog > 0 && st.push("ok"); }
     return { cod: f.cod, n: f.n, dir: f.dir, loc: f.loc || "Sin localidad", imp: v.imp, fru: v.fru, hog: v.hog, tot: t, base: Math.max(0, t), vc: ve[0], vn: ve[1] || "Sin vendedor", st: st, obj: 0, oi: 0, oh: 0 };
