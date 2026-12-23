@@ -2159,7 +2159,20 @@ function _tklParse(wb) {
     x.loc = loc || x.loc || (dir[cod] ? _tklTitle(dir[cod][1]) : "") || "Sin localidad";
   }
   if (!Object.keys(cli).length) throw new Error("La hoja «america» no tiene clientes");
-  return { corte: ult ? ult.split("-").reverse().join("/") : "", subido: new Date().toISOString(), ord: O, cli: cli };
+  var FA = {}, fk = wb.SheetNames.find(function (s) { return /^factur/i.test(s.trim()); }), fu = "";
+  if (fk) {
+    var fr = XLSX.utils.sheet_to_json(wb.Sheets[fk], { header: 1, defval: null, raw: true }), fh = (fr[0] || []).map(function (x) { return String(x || "").trim().toLowerCase(); });
+    var jC = fh.findIndex(function (x) { return x.indexOf("cód. cliente") === 0 || x.indexOf("cod. cliente") === 0 || x === "cliente"; }), jN = fh.indexOf("cliente"), jF = fh.findIndex(function (x) { return x.indexOf("fecha regis") === 0; }), jG = fh.indexOf("importe gravado"), jE = fh.indexOf("importe exento");
+    jF < 0 && (jF = fh.findIndex(function (x) { return x.indexOf("fecha") === 0; }));
+    for (var q = 1; q < fr.length; q++) {
+      var rr = fr[q]; if (!rr || rr[jC] == null || isNaN(parseInt(rr[jC], 10))) continue;
+      var cc = String(parseInt(rr[jC], 10)), imp = _tklNum(rr[jG]) + (jE >= 0 ? _tklNum(rr[jE]) : 0), ff = _tklFecha(rr[jF]);
+      var y = FA[cc] || (FA[cc] = { n: jN >= 0 ? String(rr[jN] || "").trim() : "", net: 0, fa: 0, ult: "" });
+      y.net += imp; imp > 0 && (y.fa += imp); ff > y.ult && (y.ult = ff); ff > fu && (fu = ff);
+    }
+  }
+  var prev = window._TKL || {};
+  return { corte: ult ? ult.split("-").reverse().join("/") : "", fcorte: fu ? fu.split("-").reverse().join("/") : "", subido: new Date().toISOString(), ord: O, cli: cli, fac: FA, universo: prev.universo || null };
 }
 function tklSubir(inp) {
   var f = inp.files && inp.files[0]; inp.value = ""; if (!f) return;
@@ -2182,27 +2195,36 @@ function _tklVends(cod) {
 }
 function _tklCalc() {
   var d = window._TKL; if (!d) return null;
-  var hoy = (d.corte || "").split("/").reverse().join("-"), L = {};
-  Object.keys(d.cli).forEach(function (c) {
-    var x = d.cli[c], o = d.ord[c], ok = x.si > 0, est;
-    if (ok) est = "ok"; else if (o && o.rec) est = o.f.every(function (f) { return f === hoy; }) ? "hoy" : "pend"; else if (o && o.can) est = "anul"; else est = "no";
-    var l = L[x.loc] || (L[x.loc] = { loc: x.loc, cl: [], s: 0 });
-    l.cl.push({ cod: c, n: x.n, no: x.no, si: x.si, est: est, ped: o && o.rec && !ok ? o.t : 0 }); ok && l.s++;
+  var hoy = (d.corte || "").split("/").reverse().join("-"), L = {}, fac = d.fac || {}, dir = (window.D && D.direcciones) || {}, cods = {};
+  Object.keys(d.cli).forEach(function (c) { cods[c] = 1; });
+  Object.keys(fac).forEach(function (c) { fac[c].net > 0 && (cods[c] = 1); });
+  Object.keys(d.ord || {}).forEach(function (c) { d.ord[c].rec && (cods[c] = 1); });
+  Object.keys(cods).forEach(function (c) {
+    var x = d.cli[c], o = d.ord[c], f = fac[c], est, nuevo = !x;
+    if (!x) { var dr = dir[c]; x = { n: (f && f.n) || "Cliente " + c, loc: dr ? _tklTitle(dr[1]) : "Sin localidad", no: 0, si: 0 }; }
+    if (x.si > 0) est = "ok";
+    else if (f && f.net > 0) est = "fact";
+    else if (f && f.fa > 0 && f.net <= 0) est = x.no > 0 ? "refac" : "anulf";
+    else if (o && o.rec) est = o.f.every(function (ff) { return ff === hoy; }) ? "hoy" : "pend";
+    else if (o && o.can) est = "anul"; else est = "no";
+    var l = L[x.loc] || (L[x.loc] = { loc: x.loc, cl: [], s: 0 }), comp = est === "ok" || est === "fact" || est === "pend" || est === "hoy";
+    l.cl.push({ cod: c, n: x.n, no: x.no, si: x.si, est: est, comp: comp, nuevo: nuevo, ped: o && o.rec && !(x.si > 0) ? o.t : 0 }); comp && l.s++;
   });
   return Object.values(L).sort(function (a, b) { return b.cl.length - a.cl.length; });
 }
-var TKL_EST = { no: "❌ No compró", anul: "🚫 Pedido anulado", pend: "⏳ Pedido Tokin sin facturar", hoy: "⏳ Pedido de hoy" };
+var TKL_EST = { ok: "✅ Tokin en America", fact: "🧾 Facturado Tokin (falta en America)", pend: "⏳ Pedido Tokin sin facturar", hoy: "⏳ Pedido de hoy", no: "❌ No compró", anul: "🚫 Pedido anulado", refac: "🔁 Factura Tokin anulada, refacturada sin Tokin", anulf: "🚫 Factura Tokin anulada" };
+function tklUniverso(v) { var d = window._TKL; if (!d) return; d.universo = +v > 0 ? +v : null; buildTokCli(); fetch(SUPA_URL + "/rest/v1/rimsa_data", { method: "POST", headers: { "Content-Type": "application/json", apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY, Prefer: "resolution=merge-duplicates" }, body: JSON.stringify({ id: TKL_ID, data: d }) }).catch(function () { }); }
 function _tklFalta(n, s, obj) { return Math.max(0, Math.ceil(obj / 100 * n - 1e-9) - s); }
 function tklWhats(loc) {
   var Ls = _tklCalc(); if (!Ls) return; var obj = +window._tklSel.obj || 87, d = window._TKL, t;
   var pc = function (a, b) { return b ? (a / b * 100).toFixed(1).replace(".", ",") + "%" : "0%"; };
   if (!loc) {
-    var n = 0, s = 0; Ls.forEach(function (l) { n += l.cl.length; s += l.s; });
+    var n = 0, s = 0; Ls.forEach(function (l) { n += l.cl.length; s += l.s; }); n = d.universo || n;
     t = "📱 *Cobertura Tokin por localidad* (al " + d.corte + ")\nObjetivo " + obj + "%\n\n*Total: " + pc(s, n) + "* — " + s + " de " + n + " clientes · faltan *" + _tklFalta(n, s, obj) + "*\n\n" +
       Ls.filter(function (l) { return l.cl.length > 1; }).map(function (l) { var f = _tklFalta(l.cl.length, l.s, obj); return (f ? "🔸 " : "✅ ") + l.loc + ": " + pc(l.s, l.cl.length) + " (" + l.s + "/" + l.cl.length + ")" + (f ? " · faltan " + f : ""); }).join("\n");
   } else {
     var l = Ls.find(function (x) { return x.loc === loc; }); if (!l) return;
-    var nc = l.cl.filter(function (c) { return c.est !== "ok"; }).sort(function (a, b) { return (a.est === "no" ? 0 : 1) - (b.est === "no" ? 0 : 1) || b.no - a.no; });
+    var nc = l.cl.filter(function (c) { return !c.comp; }).sort(function (a, b) { return (a.est === "no" ? 0 : 1) - (b.est === "no" ? 0 : 1) || b.no - a.no; });
     t = "📱 *Tokin — " + loc + "* (al " + d.corte + ")\nCobertura " + pc(l.s, l.cl.length) + " (" + l.s + " de " + l.cl.length + ") · para el " + obj + "% faltan *" + _tklFalta(l.cl.length, l.s, obj) + "*\n\n*Clientes que todavía no compraron por Tokin:*\n" +
       nc.map(function (c, i) { var v = _tklVends(c.cod); return (i + 1) + ". " + c.n + " (" + c.cod + ")" + (v.length ? " · vend " + v.join("/") : "") + (c.est !== "no" ? " — " + TKL_EST[c.est] : ""); }).join("\n");
   }
@@ -2211,26 +2233,26 @@ function tklWhats(loc) {
 function _tklHtml() {
   var Ls = _tklCalc(), S = window._tklSel, obj = +S.obj || 87, d = window._TKL;
   var up = '<label style="background:#1A3A6B;color:#fff;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;cursor:pointer;display:inline-block">📤 Subir reporte Tokin Admin<input type="file" accept=".xlsx,.xls" style="display:none" onchange="tklSubir(this)"></label>';
-  var h = '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><div><div style="font-size:16px;font-weight:800;color:#1A3A6B">📍 Cobertura Tokin por localidad</div><div style="font-size:12px;color:#6b7280">Del reporte de Tokin Admin (hojas <b>orders</b> y <b>america</b>, con la america separada por localidad)' + (d ? " · datos al " + d.corte : "") + "</div></div>" + up + '</div><div id="tkl-st" style="font-size:12px;color:#374151;margin-top:6px"></div>';
+  var h = '<div style="background:#fff;border:1px solid #e5e7eb;border-radius:10px;padding:12px;margin-bottom:14px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><div><div style="font-size:16px;font-weight:800;color:#1A3A6B">📍 Cobertura Tokin por localidad</div><div style="font-size:12px;color:#6b7280">Del reporte de Tokin Admin (hojas <b>orders</b>, <b>facturación tokin</b> y <b>america</b>). Cuenta como comprador: venta Tokin en America + facturas Tokin que America todavía no tomó + pedidos Tokin pendientes de facturar' + (d ? " · pedidos al " + d.corte + (d.fcorte ? " · facturas al " + d.fcorte : "") : "") + "</div></div>" + up + '</div><div id="tkl-st" style="font-size:12px;color:#374151;margin-top:6px"></div>';
   if (!Ls) return h + '<div style="font-size:13px;color:#6b7280;padding:8px 0">Todavía no se cargó ningún reporte.</div></div>';
-  var n = 0, s = 0, pen = 0; Ls.forEach(function (l) { n += l.cl.length; s += l.s; l.cl.forEach(function (c) { (c.est === "pend" || c.est === "hoy") && pen++; }); });
-  var pc = function (a, b) { return b ? (a / b * 100).toFixed(1).replace(".", ",") + "%" : "0%"; }, F = _tklFalta(n, s, obj);
+  var n = 0, s = 0, pen = 0, nOk = 0, nFa = 0; Ls.forEach(function (l) { n += l.cl.length; s += l.s; l.cl.forEach(function (c) { (c.est === "pend" || c.est === "hoy") && pen++; c.est === "ok" && nOk++; c.est === "fact" && nFa++; }); });
+  var U = d.universo || n, pc = function (a, b) { return b ? (a / b * 100).toFixed(1).replace(".", ",") + "%" : "0%"; }, F = _tklFalta(U, s, obj);
   h += '<div style="display:flex;flex-wrap:wrap;gap:10px;margin:10px 0">' +
-    '<div style="background:#EEF4FF;border-radius:8px;padding:8px 12px"><div style="font-size:22px;font-weight:800;color:#1A3A6B">' + pc(s, n) + '</div><div style="font-size:11px;color:#6b7280">Cobertura (' + s + " de " + n + ")</div></div>" +
+    '<div style="background:#EEF4FF;border-radius:8px;padding:8px 12px"><div style="font-size:22px;font-weight:800;color:#1A3A6B">' + pc(s, U) + '</div><div style="font-size:11px;color:#6b7280">Cobertura real: ' + s + ' de <input type="number" value="' + U + '" style="width:58px;font-size:11px;border:1px solid #d1d5db;border-radius:4px" title="Universo: clientes con compra en los últimos 3 meses (Power BI)" onchange="tklUniverso(this.value)"> clientes</div><div style="font-size:10.5px;color:#6b7280;margin-top:2px">' + nOk + ' America + ' + nFa + ' facturados sin pasar a America + ' + pen + ' pedidos pendientes</div></div>' +
     '<div style="background:#FEF2F2;border-radius:8px;padding:8px 12px"><div style="font-size:22px;font-weight:800;color:#B01020">' + F + '</div><div style="font-size:11px;color:#6b7280">Clientes que faltan para el <input type="number" value="' + obj + '" min="50" max="100" style="width:44px;font-size:11px;border:1px solid #d1d5db;border-radius:4px" onchange="window._tklSel.obj=+this.value||87;buildTokCli()">%</div></div>' +
-    '<div style="background:#FFFBEB;border-radius:8px;padding:8px 12px"><div style="font-size:22px;font-weight:800;color:#B45309">' + pen + '</div><div style="font-size:11px;color:#6b7280">Con pedido Tokin sin facturar</div></div>' +
+    '<div style="background:#FFFBEB;border-radius:8px;padding:8px 12px"><div style="font-size:22px;font-weight:800;color:#B45309">' + pen + '</div><div style="font-size:11px;color:#6b7280">Pedidos Tokin sin facturar (ya contados)</div></div>' +
     '<button onclick="tklWhats(\'\')" style="background:#25D366;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:13px;cursor:pointer;align-self:center">📲 Enviar resumen por WhatsApp</button></div>';
   var th = 'style="padding:7px 8px;font-size:10px;text-transform:uppercase;color:#6b7280;border-bottom:2px solid #0A1A3A;text-align:right;white-space:nowrap"';
   h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums"><thead><tr><th ' + th.replace("right", "left") + '>Localidad</th><th ' + th + '>Clientes</th><th ' + th + '>Compraron</th><th ' + th + '>Cobertura</th><th ' + th + '>Faltan</th><th ' + th + '>No compraron</th><th ' + th + '>Pedido s/fact.</th><th ' + th + '>$ sin Tokin</th><th ' + th + "></th></tr></thead><tbody>";
   Ls.forEach(function (l) {
-    var nc = l.cl.filter(function (c) { return c.est !== "ok"; }), f = _tklFalta(l.cl.length, l.s, obj), p = l.s / l.cl.length * 100, ab = S.abierto === l.loc, ps = nc.filter(function (c) { return c.est === "pend" || c.est === "hoy"; }).length;
+    var nc = l.cl.filter(function (c) { return !c.comp; }), f = _tklFalta(l.cl.length, l.s, obj), p = l.s / l.cl.length * 100, ab = S.abierto === l.loc, ps = l.cl.filter(function (c) { return c.est === "pend" || c.est === "hoy"; }).length;
     var col = p >= obj ? "#1B7F3A" : p >= obj - 10 ? "#B45309" : "#B01020", q = l.loc.replace(/'/g, "\\'");
     h += '<tr style="border-bottom:1px solid #eef2f7"><td style="padding:6px 8px;font-weight:700;color:#1A3A6B;cursor:pointer" onclick="window._tklSel.abierto=window._tklSel.abierto===\'' + q + "'?'':'" + q + "';buildTokCli()\">" + (nc.length ? (ab ? "▾ " : "▸ ") : "") + _tkEsc(l.loc) + '</td><td style="padding:6px 8px;text-align:right">' + l.cl.length + '</td><td style="padding:6px 8px;text-align:right">' + l.s + '</td><td style="padding:6px 8px;text-align:right;font-weight:800;color:' + col + '">' + p.toFixed(1).replace(".", ",") + '%</td><td style="padding:6px 8px;text-align:right;font-weight:800;color:' + (f ? "#B01020" : "#1B7F3A") + '">' + (f || "✅") + '</td><td style="padding:6px 8px;text-align:right">' + nc.length + '</td><td style="padding:6px 8px;text-align:right">' + (ps || "") + '</td><td style="padding:6px 8px;text-align:right">' + _tkFmt(nc.reduce(function (a, c) { return a + c.no; }, 0)) + '</td><td style="padding:6px 8px;text-align:right">' + (nc.length ? '<button onclick="tklWhats(\'' + q + '\')" title="Enviar por WhatsApp" style="background:#25D366;color:#fff;border:none;border-radius:6px;padding:4px 9px;font-size:12px;cursor:pointer">📲</button>' : "") + "</td></tr>";
     if (ab) {
       h += '<tr><td colspan="9" style="padding:4px 8px 10px 20px;background:#fafbfc">' + nc.sort(function (a, b) { return (a.est === "no" ? 0 : 1) - (b.est === "no" ? 0 : 1) || b.no - a.no; }).map(function (c) { var v = _tklVends(c.cod); return '<div style="font-size:12.5px;padding:3px 0;border-bottom:1px dashed #eef2f7"><b>' + _tkEsc(c.n) + '</b> <span style="color:#9ca3af">· ' + c.cod + (v.length ? " · vend " + v.join("/") : "") + '</span> <span style="float:right;white-space:nowrap">' + _tkFmt(c.no) + ' · <span style="color:' + (c.est === "no" ? "#B01020" : "#B45309") + '">' + TKL_EST[c.est] + "</span></span></div>"; }).join("") + "</td></tr>";
     }
   });
-  h += '<tr style="font-weight:800;border-top:2px solid #0A1A3A"><td style="padding:7px 8px">Total</td><td style="padding:7px 8px;text-align:right">' + n + '</td><td style="padding:7px 8px;text-align:right">' + s + '</td><td style="padding:7px 8px;text-align:right">' + pc(s, n) + '</td><td style="padding:7px 8px;text-align:right;color:#B01020">' + F + "</td><td colspan=4></td></tr></tbody></table></div></div>";
+  h += '<tr style="font-weight:800;border-top:2px solid #0A1A3A"><td style="padding:7px 8px">Total</td><td style="padding:7px 8px;text-align:right">' + U + '</td><td style="padding:7px 8px;text-align:right">' + s + '</td><td style="padding:7px 8px;text-align:right">' + pc(s, U) + '</td><td style="padding:7px 8px;text-align:right;color:#B01020">' + F + "</td><td colspan=4></td></tr></tbody></table></div></div>";
   return h;
 }
 </script>
