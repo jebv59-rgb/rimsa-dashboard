@@ -2130,7 +2130,8 @@ async function _tklCargar() {
   try { var r = await fetch(SUPA_URL + "/rest/v1/rimsa_data?id=eq." + TKL_ID + "&select=data", { cache: "no-store", headers: { apikey: SUPA_KEY, Authorization: "Bearer " + SUPA_KEY } }); if (r.ok) { var j = await r.json(); j && j[0] && j[0].data && (window._TKL = j[0].data); } } catch (e) { }
   return window._TKL;
 }
-function _tklNum(x) { var n = typeof x === "number" ? x : parseFloat(String(x == null ? "" : x).replace(/\./g, "").replace(",", ".")); return isNaN(n) ? 0 : n; }
+function _tklNum(x) { var n = typeof x === "number" ? x : parseFloat(String(x == null ? "" : x).replace(/[^\d,.-]/g, "").replace(/\./g, "").replace(",", ".")); return isNaN(n) ? 0 : n; }
+function _tklFecha(v) { if (typeof v === "number") { var d = new Date(Math.round((v - 25569) * 864e5)); return d.toISOString().slice(0, 10); } if (v instanceof Date) return v.toISOString().slice(0, 10); var m = String(v || "").match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); return m ? m[3] + "-" + ("0" + m[2]).slice(-2) + "-" + ("0" + m[1]).slice(-2) : String(v || "").slice(0, 10); }
 function _tklTitle(s) { return String(s || "").toLowerCase().replace(/(^|\s|\.)\S/g, function (x) { return x.toUpperCase(); }); }
 function _tklParse(wb) {
   var hoja = function (nm) { var k = wb.SheetNames.find(function (s) { return s.trim().toLowerCase() === nm; }); return k ? XLSX.utils.sheet_to_json(wb.Sheets[k], { header: 1, defval: null, raw: true }) : null; };
@@ -2139,7 +2140,7 @@ function _tklParse(wb) {
     var h = ord[0].map(function (x) { return String(x || "").trim().toLowerCase(); }), iC = h.indexOf("refseller"), iE = h.indexOf("estado"), iT = h.indexOf("total"), iF = h.findIndex(function (x) { return x.indexOf("fecha") === 0; });
     for (var i = 1; i < ord.length; i++) {
       var r = ord[i]; if (!r || r[iC] == null) continue;
-      var c = String(parseInt(r[iC], 10)), o = O[c] || (O[c] = { rec: 0, can: 0, t: 0, f: [] }), f = String(r[iF] || "").slice(0, 10);
+      var c = String(parseInt(r[iC], 10)), o = O[c] || (O[c] = { rec: 0, can: 0, t: 0, f: [] }), f = _tklFecha(r[iF]);
       f > ult && (ult = f);
       if (/cancel/i.test(String(r[iE]))) o.can++; else { o.rec++; o.t += _tklNum(r[iT]) / 1.21; o.f.push(f); }
     }
