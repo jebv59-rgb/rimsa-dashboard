@@ -2168,7 +2168,7 @@ function _tklParse(wb) {
       var rr = fr[q]; if (!rr || rr[jC] == null || isNaN(parseInt(rr[jC], 10))) continue;
       var cc = String(parseInt(rr[jC], 10)), imp = _tklNum(rr[jG]) + (jE >= 0 ? _tklNum(rr[jE]) : 0), ff = _tklFecha(rr[jF]);
       var y = FA[cc] || (FA[cc] = { n: jN >= 0 ? String(rr[jN] || "").trim() : "", net: 0, fa: 0, ult: "" });
-      y.net += imp; imp > 0 && (y.fa += imp); ff > y.ult && (y.ult = ff); ff > fu && (fu = ff);
+      y.net += imp; imp > 0 && (y.fa += imp); ff > y.ult && (y.ult = ff); ff > fu && (fu = ff); (y.fd || (y.fd = {}))[ff] = (y.fd[ff] || 0) + imp;
     }
   }
   var prev = window._TKL || {};
@@ -2239,8 +2239,10 @@ function _tklCanLista(dia) {
   (d.can || []).forEach(function (c) { if (dia && c.f !== dia) return; var k = c.cod; (by[k] || (by[k] = { cod: c.cod, n: c.n, dir: c.dir, ords: [], t: 0, f: c.f })).ords.push(c); by[k].t += c.t; });
   return Object.values(by).map(function (x) {
     var o = (d.ord || {})[x.cod], cl = (d.cli || {})[x.cod], fa = fac[x.cod];
-    x.rec = !!(o && o.f && o.f.some(function (ff) { return ff >= x.f; }));
-    x.estado = x.rec ? "✅ Volvió a pedir por Tokin" : (cl && cl.si > 0) || (fa && fa.net > 0) ? "🟡 Compró por Tokin antes, este pedido se perdió" : (cl && cl.no > 0) ? "🟠 Compró sin Tokin" : "❌ Sin recuperar";
+    var fpost = 0; fa && fa.fd && Object.keys(fa.fd).forEach(function (k) { k >= x.f && (fpost += fa.fd[k]); });
+    var rped = !!(o && o.f && o.f.some(function (ff) { return ff >= x.f; }));
+    x.rec = rped || fpost > 0;
+    x.estado = rped ? "✅ Volvió a pedir por Tokin" : fpost > 0 ? "✅ Facturado por Tokin ese día o después (" + _tkFmt(fpost * 1.21) + " c/IVA" + (fpost * 1.21 < x.t * 0.9 ? ", parcial" : "") + ")" : (cl && cl.si > 0) || (fa && fa.net > 0) ? "🟡 Compró por Tokin antes, este pedido se perdió" : (cl && cl.no > 0) ? "🟠 Compró sin Tokin" : "❌ Sin recuperar";
     x.v = _tklVends(x.cod); return x;
   }).sort(function (a, b) { return a.rec - b.rec || b.t - a.t; });
 }
@@ -2255,7 +2257,7 @@ function _tklCanHtml() {
   var ds = _tklCanDias(), dia = window._tklSel.canDia; dia == null && (dia = _tklCanDefault());
   var L = _tklCanLista(dia), pend = L.filter(function (x) { return !x.rec; }), tot = pend.reduce(function (a, x) { return a + x.t; }, 0), ab = window._tklSel.canAb !== false;
   var h = '<div style="background:#FFF7F7;border:1px solid #f3c7c7;border-radius:10px;padding:10px 12px;margin:10px 0 14px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><div style="font-weight:800;color:#B01020;cursor:pointer" onclick="window._tklSel.canAb=!(window._tklSel.canAb!==false);buildTokCli()">' + (ab ? "▾" : "▸") + ' 🚫 Pedidos Tokin cancelados · ' + pend.length + ' clientes para recuperar · ' + _tkFmt(tot) + '</div><div style="display:flex;gap:6px;align-items:center"><select onchange="tklCanSet(this.value)" style="border:1px solid #d1d5db;border-radius:6px;padding:5px;font-size:12px">' + ds.map(function (x) { return '<option value="' + x + '"' + (x === dia ? " selected" : "") + ">" + x.split("-").reverse().join("/") + "</option>"; }).join("") + '<option value=""' + (dia === "" ? " selected" : "") + '>Todo el mes</option></select>' + (pend.length ? '<button onclick="tklCanWhats()" style="background:#25D366;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer">📲 WhatsApp</button>' : "") + "</div></div>";
-  if (ab) h += L.length ? '<div style="margin-top:8px">' + L.map(function (x) { return '<div style="font-size:12.5px;padding:4px 0;border-bottom:1px dashed #f3d4d4;' + (x.rec ? "opacity:.55" : "") + '"><b>' + _tkEsc(x.n) + '</b> <span style="color:#9ca3af">· ' + x.cod + (x.v.length ? " · vend " + x.v.join("/") : "") + (x.dir ? " · " + _tkEsc(x.dir) : "") + '</span><span style="float:right;white-space:nowrap">' + x.ords.length + " ped. · " + _tkFmt(x.t) + " · " + x.estado + "</span></div>"; }).join("") + '</div><div style="font-size:11px;color:#6b7280;margin-top:6px">Montos con IVA, como figuran en Tokin. "Volvió a pedir" = tiene un pedido recibido ese día o después.</div>' : '<div style="font-size:12.5px;color:#1B7F3A;margin-top:6px">✅ No hubo pedidos cancelados ese día.</div>';
+  if (ab) h += L.length ? '<div style="margin-top:8px">' + L.map(function (x) { return '<div style="font-size:12.5px;padding:4px 0;border-bottom:1px dashed #f3d4d4;' + (x.rec ? "opacity:.55" : "") + '"><b>' + _tkEsc(x.n) + '</b> <span style="color:#9ca3af">· ' + x.cod + (x.v.length ? " · vend " + x.v.join("/") : "") + (x.dir ? " · " + _tkEsc(x.dir) : "") + '</span><span style="float:right;white-space:nowrap">' + x.ords.length + " ped. · " + _tkFmt(x.t) + " · " + x.estado + "</span></div>"; }).join("") + '</div><div style="font-size:11px;color:#6b7280;margin-top:6px">Montos con IVA, como figuran en Tokin. Se da por recuperado si tiene un pedido recibido o una factura Tokin ese día o después.</div>' : '<div style="font-size:12.5px;color:#1B7F3A;margin-top:6px">✅ No hubo pedidos cancelados ese día.</div>';
   return h + "</div>";
 }
 function _tklHtml() {
