@@ -2135,14 +2135,14 @@ function _tklFecha(v) { if (typeof v === "number") { var d = new Date(Math.round
 function _tklTitle(s) { return String(s || "").toLowerCase().replace(/(^|\s|\.)\S/g, function (x) { return x.toUpperCase(); }); }
 function _tklParse(wb) {
   var hoja = function (nm) { var k = wb.SheetNames.find(function (s) { return s.trim().toLowerCase() === nm; }); return k ? XLSX.utils.sheet_to_json(wb.Sheets[k], { header: 1, defval: null, raw: true }) : null; };
-  var O = {}, ult = "", ord = hoja("orders");
+  var O = {}, ult = "", ord = hoja("orders"), CAN = [];
   if (ord && ord.length > 1) {
-    var h = ord[0].map(function (x) { return String(x || "").trim().toLowerCase(); }), iC = h.indexOf("refseller"), iE = h.indexOf("estado"), iT = h.indexOf("total"), iF = h.findIndex(function (x) { return x.indexOf("fecha") === 0; });
+    var h = ord[0].map(function (x) { return String(x || "").trim().toLowerCase(); }), iC = h.indexOf("refseller"), iE = h.indexOf("estado"), iT = h.indexOf("total"), iF = h.findIndex(function (x) { return x.indexOf("fecha") === 0; }); var iNo = h.findIndex(function (x) { return x.indexOf("orden") >= 0; }), iCl = h.indexOf("cliente"), iD = h.findIndex(function (x) { return x.indexOf("direcci") === 0; }), iFh = iF;
     for (var i = 1; i < ord.length; i++) {
       var r = ord[i]; if (!r || r[iC] == null) continue;
       var c = String(parseInt(r[iC], 10)), o = O[c] || (O[c] = { rec: 0, can: 0, t: 0, f: [] }), f = _tklFecha(r[iF]);
       f > ult && (ult = f);
-      if (/cancel/i.test(String(r[iE]))) o.can++; else { o.rec++; o.t += _tklNum(r[iT]) / 1.21; o.f.push(f); }
+      if (/cancel/i.test(String(r[iE]))) { o.can++; CAN.push({ cod: c, n: iCl >= 0 ? String(r[iCl] || "").trim() : "", nro: iNo >= 0 ? String(r[iNo] || "") : "", f: f, h: typeof r[iFh] === "number" ? Math.round((r[iFh] % 1) * 1440) : null, t: _tklNum(r[iT]), dir: iD >= 0 ? String(r[iD] || "").trim() : "" }); } else { o.rec++; o.t += _tklNum(r[iT]) / 1.21; o.f.push(f); }
     }
   }
   var am = hoja("america"); if (!am) throw new Error("No encontré la hoja «america»");
@@ -2172,7 +2172,7 @@ function _tklParse(wb) {
     }
   }
   var prev = window._TKL || {};
-  return { corte: ult ? ult.split("-").reverse().join("/") : "", fcorte: fu ? fu.split("-").reverse().join("/") : "", subido: new Date().toISOString(), ord: O, cli: cli, fac: FA, universo: prev.universo || null };
+  return { corte: ult ? ult.split("-").reverse().join("/") : "", fcorte: fu ? fu.split("-").reverse().join("/") : "", subido: new Date().toISOString(), ord: O, can: CAN, cli: cli, fac: FA, universo: prev.universo || null };
 }
 function tklSubir(inp) {
   var f = inp.files && inp.files[0]; inp.value = ""; if (!f) return;
@@ -2230,6 +2230,34 @@ function tklWhats(loc) {
   }
   window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank");
 }
+
+/* ---- Pedidos cancelados (para recuperar ventas) ---- */
+function _tklCanDias() { var d = window._TKL || {}, s = {}; (d.can || []).forEach(function (c) { c.f && (s[c.f] = 1); }); return Object.keys(s).sort().reverse(); }
+function _tklCanDefault() { var d = window._TKL || {}, ds = _tklCanDias(), hoy = (d.corte || "").split("/").reverse().join("-"); var prev = ds.filter(function (x) { return x < hoy; }); return prev[0] || ds[0] || ""; }
+function _tklCanLista(dia) {
+  var d = window._TKL || {}, fac = d.fac || {}, by = {};
+  (d.can || []).forEach(function (c) { if (dia && c.f !== dia) return; var k = c.cod; (by[k] || (by[k] = { cod: c.cod, n: c.n, dir: c.dir, ords: [], t: 0, f: c.f })).ords.push(c); by[k].t += c.t; });
+  return Object.values(by).map(function (x) {
+    var o = (d.ord || {})[x.cod], cl = (d.cli || {})[x.cod], fa = fac[x.cod];
+    x.rec = !!(o && o.f && o.f.some(function (ff) { return ff >= x.f; }));
+    x.estado = x.rec ? "✅ Volvió a pedir por Tokin" : (cl && cl.si > 0) || (fa && fa.net > 0) ? "🟡 Compró por Tokin antes, este pedido se perdió" : (cl && cl.no > 0) ? "🟠 Compró sin Tokin" : "❌ Sin recuperar";
+    x.v = _tklVends(x.cod); return x;
+  }).sort(function (a, b) { return a.rec - b.rec || b.t - a.t; });
+}
+function tklCanSet(v) { window._tklSel.canDia = v; buildTokCli(); }
+function tklCanWhats() {
+  var dia = window._tklSel.canDia || _tklCanDefault(), L = _tklCanLista(dia).filter(function (x) { return !x.rec; }); if (!L.length) return;
+  var t = "🚫 *Pedidos Tokin cancelados — " + (dia ? dia.split("-").reverse().join("/") : "todo el mes") + "*\nPara recuperar la venta:\n\n" + L.map(function (x, i) { return (i + 1) + ". " + x.n + " (" + x.cod + ")" + (x.v.length ? " · vend " + x.v.join("/") : "") + "\n   " + x.ords.length + " pedido" + (x.ords.length > 1 ? "s" : "") + " · $" + Math.round(x.t).toLocaleString("es-AR") + (x.estado.indexOf("❌") < 0 ? " · " + x.estado.replace(/^\S+\s/, "") : ""); }).join("\n") + "\n\nTotal a recuperar: $" + Math.round(L.reduce(function (a, x) { return a + x.t; }, 0)).toLocaleString("es-AR");
+  window.open("https://wa.me/?text=" + encodeURIComponent(t), "_blank");
+}
+function _tklCanHtml() {
+  var d = window._TKL || {}; if (!d.can) return '<div style="font-size:12px;color:#9ca3af;margin:6px 0 10px">🚫 Para ver los pedidos cancelados, volvé a subir el reporte de Tokin Admin.</div>';
+  var ds = _tklCanDias(), dia = window._tklSel.canDia; dia == null && (dia = _tklCanDefault());
+  var L = _tklCanLista(dia), pend = L.filter(function (x) { return !x.rec; }), tot = pend.reduce(function (a, x) { return a + x.t; }, 0), ab = window._tklSel.canAb !== false;
+  var h = '<div style="background:#FFF7F7;border:1px solid #f3c7c7;border-radius:10px;padding:10px 12px;margin:10px 0 14px"><div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between"><div style="font-weight:800;color:#B01020;cursor:pointer" onclick="window._tklSel.canAb=!(window._tklSel.canAb!==false);buildTokCli()">' + (ab ? "▾" : "▸") + ' 🚫 Pedidos Tokin cancelados · ' + pend.length + ' clientes para recuperar · ' + _tkFmt(tot) + '</div><div style="display:flex;gap:6px;align-items:center"><select onchange="tklCanSet(this.value)" style="border:1px solid #d1d5db;border-radius:6px;padding:5px;font-size:12px">' + ds.map(function (x) { return '<option value="' + x + '"' + (x === dia ? " selected" : "") + ">" + x.split("-").reverse().join("/") + "</option>"; }).join("") + '<option value=""' + (dia === "" ? " selected" : "") + '>Todo el mes</option></select>' + (pend.length ? '<button onclick="tklCanWhats()" style="background:#25D366;color:#fff;border:none;border-radius:6px;padding:5px 10px;font-size:12px;font-weight:700;cursor:pointer">📲 WhatsApp</button>' : "") + "</div></div>";
+  if (ab) h += L.length ? '<div style="margin-top:8px">' + L.map(function (x) { return '<div style="font-size:12.5px;padding:4px 0;border-bottom:1px dashed #f3d4d4;' + (x.rec ? "opacity:.55" : "") + '"><b>' + _tkEsc(x.n) + '</b> <span style="color:#9ca3af">· ' + x.cod + (x.v.length ? " · vend " + x.v.join("/") : "") + (x.dir ? " · " + _tkEsc(x.dir) : "") + '</span><span style="float:right;white-space:nowrap">' + x.ords.length + " ped. · " + _tkFmt(x.t) + " · " + x.estado + "</span></div>"; }).join("") + '</div><div style="font-size:11px;color:#6b7280;margin-top:6px">Montos con IVA, como figuran en Tokin. "Volvió a pedir" = tiene un pedido recibido ese día o después.</div>' : '<div style="font-size:12.5px;color:#1B7F3A;margin-top:6px">✅ No hubo pedidos cancelados ese día.</div>';
+  return h + "</div>";
+}
 function _tklHtml() {
   var Ls = _tklCalc(), S = window._tklSel, obj = +S.obj || 87, d = window._TKL;
   var up = '<label style="background:#1A3A6B;color:#fff;border-radius:8px;padding:8px 12px;font-size:13px;font-weight:700;cursor:pointer;display:inline-block">📤 Subir reporte Tokin Admin<input type="file" accept=".xlsx,.xls" style="display:none" onchange="tklSubir(this)"></label>';
@@ -2242,6 +2270,7 @@ function _tklHtml() {
     '<div style="background:#FEF2F2;border-radius:8px;padding:8px 12px"><div style="font-size:22px;font-weight:800;color:#B01020">' + F + '</div><div style="font-size:11px;color:#6b7280">Clientes que faltan para el <input type="number" value="' + obj + '" min="50" max="100" style="width:44px;font-size:11px;border:1px solid #d1d5db;border-radius:4px" onchange="window._tklSel.obj=+this.value||87;buildTokCli()">%</div></div>' +
     '<div style="background:#FFFBEB;border-radius:8px;padding:8px 12px"><div style="font-size:22px;font-weight:800;color:#B45309">' + pen + '</div><div style="font-size:11px;color:#6b7280">Pedidos Tokin sin facturar (ya contados)</div></div>' +
     '<button onclick="tklWhats(\'\')" style="background:#25D366;color:#fff;border:none;border-radius:8px;padding:8px 14px;font-weight:700;font-size:13px;cursor:pointer;align-self:center">📲 Enviar resumen por WhatsApp</button></div>';
+  h += _tklCanHtml();
   var th = 'style="padding:7px 8px;font-size:10px;text-transform:uppercase;color:#6b7280;border-bottom:2px solid #0A1A3A;text-align:right;white-space:nowrap"';
   h += '<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:12.5px;font-variant-numeric:tabular-nums"><thead><tr><th ' + th.replace("right", "left") + '>Localidad</th><th ' + th + '>Clientes</th><th ' + th + '>Compraron</th><th ' + th + '>Cobertura</th><th ' + th + '>Faltan</th><th ' + th + '>No compraron</th><th ' + th + '>Pedido s/fact.</th><th ' + th + '>$ sin Tokin</th><th ' + th + "></th></tr></thead><tbody>";
   Ls.forEach(function (l) {
