@@ -2235,8 +2235,8 @@ function tklWhats(loc) {
 }
 
 /* ---- Pedidos cancelados (para recuperar ventas) ---- */
-function _tklCanDias() { var d = window._TKL || {}, s = {}; (d.can || []).forEach(function (c) { c.f && (s[c.f] = 1); }); return Object.keys(s).sort().reverse(); }
-function _tklCanDefault() { var d = window._TKL || {}, ds = _tklCanDias(), hoy = (d.corte || "").split("/").reverse().join("-"); var prev = ds.filter(function (x) { return x < hoy; }); return prev[0] || ds[0] || ""; }
+function _tklCanDias() { var d = window._TKL || {}, s = {}; (d.can || []).forEach(function (c) { c.f && (s[c.f] = 1); }); var df = _tklCanDefault(); df && (s[df] = 1); return Object.keys(s).sort().reverse(); }
+function _tklCanDefault() { var d = window._TKL || {}, hoy = (d.corte || "").split("/").reverse().join("-"); if (!hoy) return ""; var t = new Date(hoy + "T12:00:00"); t.setDate(t.getDate() - 1); t.getDay() === 0 && t.setDate(t.getDate() - 1); return t.toISOString().slice(0, 10); }
 function _tklCanLista(dia) {
   var d = window._TKL || {}, fac = d.fac || {}, by = {};
   (d.can || []).forEach(function (c) { if (dia && c.f !== dia) return; var k = c.cod; (by[k] || (by[k] = { cod: c.cod, n: c.n, dir: c.dir, ords: [], t: 0, f: c.f })).ords.push(c); by[k].t += c.t; });
